@@ -3,14 +3,14 @@
 .env.*
 !.env.example
 
-# Node / frontend
-node_modules/
-dist/
-
-# Tauri / Rust build outputs
-src-tauri/target/
+# Rust / Go build outputs
+target/
+ui/dist/
+ui/bin/
+ui/.mygo/
+ui/resources/*.exe
+ui/resources/*.dll
 target-codex-*/
-artifacts/
 
 # Release artifacts (portable zip etc.)
 artifacts/
@@ -19,7 +19,6 @@ artifacts/
 *.db
 *.log
 *.tmp
-*.tsbuildinfo
 *.local.json
 *.traineddata
 # OS/editor

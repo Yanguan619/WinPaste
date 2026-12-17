@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WinPaste — 轻量高效的 Windows 剪贴板工具</title>
   <meta name="description"
-    content="一款快速、轻量的 Windows 剪贴板增强工具。键盘驱动、光标感知、多格式捕获。基于 Rust 和 Tauri 构建。">
+    content="一款快速、轻量的 Windows 剪贴板增强工具。键盘驱动、光标感知、多格式捕获。基于 Rust 和 mygo 构建。">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -863,7 +863,7 @@
           <div class="lbl" data-i18n="stat_memory_label">Memory footprint</div>
         </div>
         <div class="stat-item">
-          <div class="num">Rust + Tauri</div>
+          <div class="num">Rust + mygo</div>
           <div class="lbl" data-i18n="stat_rust_label">Built for speed &amp; safety</div>
         </div>
         <div class="stat-item">
@@ -1104,7 +1104,7 @@
           hero_github_btn: 'GitHub',
           hero_license: '免费开源 · GNU 协议',
           stat_memory_label: '内存占用',
-          stat_rust_label: 'Rust + Tauri 构建，安全极速',
+          stat_rust_label: 'Rust + mygo 构建，安全极速',
           stat_focus: 'GNU',
           stat_focus_label: '免费开源，持续迭代',
           section_features_eyebrow: '核心功能',
@@ -1177,7 +1177,7 @@
           hero_github_btn: 'GitHub',
           hero_license: 'Free & open source. GNU licensed.',
           stat_memory_label: 'Memory footprint',
-          stat_rust_label: 'Built with Rust + Tauri for speed & safety',
+          stat_rust_label: 'Built with Rust + mygo for speed & safety',
           stat_focus: 'GNU',
           stat_focus_label: 'Free & open source',
           section_features_eyebrow: 'Features',
@@ -1275,10 +1275,10 @@
         // Update page title
         if (lang === 'zh') {
           document.title = 'WinPaste — 轻量高效的 Windows 剪贴板工具';
-          document.querySelector('meta[name="description"]').setAttribute('content', '一款快速、轻量的 Windows 剪贴板增强工具。键盘驱动、光标感知、多格式捕获。基于 Rust 和 Tauri 构建。');
+          document.querySelector('meta[name="description"]').setAttribute('content', '一款快速、轻量的 Windows 剪贴板增强工具。键盘驱动、光标感知、多格式捕获。基于 Rust 和 mygo 构建。');
         } else {
           document.title = 'WinPaste — Smarter clipboard for Windows';
-          document.querySelector('meta[name="description"]').setAttribute('content', 'A fast, lightweight Windows clipboard manager. Keyboard-driven, cursor-aware, multi-format capture. Built with Rust and Tauri.');
+          document.querySelector('meta[name="description"]').setAttribute('content', 'A fast, lightweight Windows clipboard manager. Keyboard-driven, cursor-aware, multi-format capture. Built with Rust and mygo.');
         }
       }
 

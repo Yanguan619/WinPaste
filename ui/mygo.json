@@ -1,0 +1,13 @@
+{
+  "name": "WinPaste",
+  "slug": "winpaste",
+  "identifier": "com.winpaste.app",
+  "version": "1.9.3",
+  "publisher": "eq1024",
+  "copyright": "Copyright © 2024-2026 eq1024",
+  "main": "./cmd/winpaste-ui",
+  "icon": "icon.png",
+  "windows": {
+    "installerInclude": "build/installer.nsh"
+  }
+}

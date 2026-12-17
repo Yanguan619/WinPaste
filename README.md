@@ -24,8 +24,6 @@
 
 ## ✨ 功能特性
 
-**轻量模式（仅记录）。** 托盘一键切换：关闭并释放主界面与 WebView，进程以零窗口在后台持续记录剪贴板；需要时随时恢复面板。
-
 **极速搜索。** 按 <kbd>Ctrl+F</kbd> 或 <kbd>/</kbd> 聚焦搜索框。支持按内容、类型、标签筛选。输入即搜，零延迟。
 
 **智能光标追踪。** 通过 Windows UIAutomation 接口精准获取光标位置，即使在 Chrome、VS Code、Electron 等传统 API 失效的自绘引擎应用中也准确定位。面板始终出现在你需要的地方。
@@ -52,6 +50,34 @@
 2. **呼出** — 按 <kbd>Win+V</kbd>（或自定义快捷键），面板跟随光标弹出，不抢焦点。
 3. **粘贴** — 方向键导航，输入即搜，<kbd>回车</kbd> 粘贴。
 
+### 命令行截图
+
+安装版会把安装目录下的 `bin` 加入当前用户 `PATH`。默认启动行为不变，带子命令时仍由同一个 `WinPaste.exe` 执行 CLI：
+
+```powershell
+winpaste capture geek.exe --output shot.png
+winpaste capture geek -o shots/geek.png
+winpaste capture --output shot.png geek.exe
+```
+
+进程名不区分大小写，可省略 `.exe`。命令按进程查找主顶层窗口并保存 PNG，不需要目标窗口处于活动状态或位于最前；多个窗口时优先选择可见、非工具窗口、非最小化且面积最大的窗口。默认输出为当前目录的 `shot.png`，成功时在标准输出打印保存的绝对路径。
+
+- 最小化窗口会以不激活窗口的方式临时恢复，截取后再重新最小化。目标程序以管理员身份运行时，如果 WinPaste 宿主已以管理员身份运行，命令行会直接复用其内置截图代理，不再弹 UAC；否则才回退到一次 UAC 提权，取消提权则截图失败。
+- 某些 GPU 加速或 Electron 应用在隐藏后不再渲染，此时可能只能得到全黑图像，命令行会在标准错误输出警告。
+- 便携版运行 `bin\winpaste.cmd` 即可使用相同命令；如需直接输入 `winpaste`，手动把便携版的 `bin` 目录加入 `PATH`。
+
+如果希望托盘继续保持普通权限、同时让普通终端里的 CLI 无需重复 UAC 即可截管理员窗口，可以安装可选的隐藏截图代理：
+
+```powershell
+winpaste capture-broker install
+winpaste capture-broker status
+winpaste capture-broker uninstall
+```
+
+代理仍是同一个 `WinPaste.exe` 的隐藏高权限角色，由计划任务在用户登录时启动。它只接受“按进程截图”请求并返回 PNG 字节，不接受输出路径、命令执行或其他操作；CLI 负责按自己的权限写文件。代理只允许当前用户、当前会话和同一可执行文件的连接。
+
+为避免普通用户可替换的程序变成持久化提权入口，`capture-broker install` 会检查普通权限令牌能否改写程序及其目录；用户可写目录会直接拒绝安装，需要把 WinPaste 安装在管理员保护的位置。安装器卸载时会自动清理该代理任务。
+
 ## 📦 安装
 
 从 [Releases](https://github.com/eq1024/WinPaste/releases/latest) 下载最新版本：
@@ -61,37 +87,47 @@
 ## 🛠 开发
 
 ```bash
-# 前置：Node.js 20.19+（或 22.12+）、Rust、Tauri CLI
+# 前置：Rust、Go 1.27+、mygo
 
-npm install
-npm run tauri:dev      # 开发模式，热重载 (Vite 端口 1422)
-npm run tauri:build    # 一键构建：安装版 + 单文件版
-npm run build:installer # 仅构建 NSIS 安装包
-npm run build:portable # 仅构建便携单文件 exe (zip + exe)
+# 编译 Rust 引擎到 ui/resources/winpaste-engine.dll
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-engine.ps1
+
+# 开发：面板热重载，自动连接已运行引擎或加载 DLL
+cd ui; mygo dev
+
+# 发布：安装包 + 便携 zip（引擎、宿主、面板一起构建）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 
 # 一键构建产物：
-# artifacts/release/WinPaste_<版本>_x64-setup.exe    安装版
-# artifacts/release/WinPaste_<版本>_x64-portable.exe 单文件版
+# artifacts/release/WinPaste_<版本>_x64-setup.exe  安装版
+# artifacts/release/WinPaste_<版本>_x64-portable.zip 便携版
 
 # 仅检查
-npx tsc --noEmit       # TypeScript 类型检查
-cargo check            # Rust 检查 (在 src-tauri/ 下)
-npm run test:e2e       # Playwright e2e 测试
+cargo check --workspace # Rust 检查 (在仓库根目录，要求 0 警告)
+go build ./...          # Go 面板检查 (在 ui/ 下)
 ```
+
+发布脚本检测到 `upx` 时会用 `-9` 压缩引擎 DLL；宿主 EXE 保持普通 PE 以缩短安装解压时间。需要未压缩产物排障或签名时加 `-NoCompression`。
+
+`mygo dev` 没有 `--addr` 时先读 `%TEMP%\winpaste-ui.addr` 附着到已在运行的引擎，
+找不到就把 Rust 引擎 DLL 加载进当前进程（优先 `target/{debug,release}`，其次 resources 里的
+`winpaste-engine.dll`）。引擎把实际端口写进这个文件，所以热重载
+换进程也能重连。**开发模式不会再静默显示样例数据**：找不到引擎会报错；
+需要纯 UI 调试时显式设置 `WINPASTE_UI_DEMO=1`。`WINPASTE_UI_ADDR` 可指定地址，
+`WINPASTE_ENGINE_DLL` 可指定引擎 DLL 路径。
 
 ## 🏗 架构
 
 | 层 | 技术栈 |
 |-------|-------|
-| 前端 | React 19 + TypeScript + Vite |
-| 状态管理 | Zustand（3 个 Store：history、settings、UI） |
-| 样式 | Tailwind CSS + 自定义 Fluent 主题 |
-| 后端 | Tauri v2（Rust） |
+| 宿主 + 面板 | Go + mygo 原生自绘（`ui/`，托盘、单实例、全部界面） |
+| 引擎 | Rust（无 Tauri，进程内 `winpaste-engine.dll`） |
+| 进程通信 | 回环 TCP + 行分隔 JSON |
 | 数据库 | SQLite（WAL 模式） |
 | 加密 | Windows DPAPI + AES |
 | 输入 | `WH_KEYBOARD_LL` / `WH_MOUSE_LL` 底层钩子 |
 | 光标定位 | UIAutomation 接口（兼容 Chrome、VSCode、Electron） |
-| 打包 | NSIS 安装包 + 便携单文件 exe |
+| 打包 | mygo build（NSIS 安装包 + 便携目录/zip） |
 
 **关键架构决策：**
 - **`WS_EX_NOACTIVATE`** 窗口样式——面板弹出不抢焦点
@@ -106,5 +142,5 @@ GNU General Public License。灵感来源于 [Tiez](https://github.com/jimuzhe/t
 ---
 
 <p align="center">
-  <sub>以 Rust、Tauri 和对细节的关注构建。</sub>
+  <sub>以 Rust、Go/mygo 和对细节的关注构建。</sub>
 </p>

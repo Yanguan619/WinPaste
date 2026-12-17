@@ -1,0 +1,48 @@
+[package]
+name = "winpaste-app"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "WinPaste headless clipboard engine"
+default-run = "winpaste-app"
+
+[lib]
+name = "winpaste_engine"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["clipboard", "app-search", "screen-capture"]
+clipboard = ["dep:regex"]
+portable = ["winpaste-infra/portable"]
+app-search = ["winpaste-infra/app-search"]
+search-app = ["app-search"]
+screen-capture = ["dep:weezl", "dep:rqrr"]
+dhat-heap = ["dep:dhat"]
+
+[dependencies]
+winpaste-core.workspace = true
+winpaste-infra.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+base64.workspace = true
+rusqlite.workspace = true
+arboard.workspace = true
+image.workspace = true
+weezl = { workspace = true, optional = true }
+tokio.workspace = true
+regex = { workspace = true, optional = true }
+mime_guess.workspace = true
+urlencoding.workspace = true
+machine-uid.workspace = true
+sha2.workspace = true
+rqrr = { workspace = true, optional = true }
+dotenvy.workspace = true
+dhat = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows.workspace = true
+winreg.workspace = true
+
+[dev-dependencies]
+image-webp.workspace = true

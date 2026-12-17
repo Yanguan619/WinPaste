@@ -1,0 +1,9 @@
+bin/
+dist/
+*.exe
+.mygo/
+panel*.png
+compare*.png
+# 截图对比/试验产物，只忽略 ui 根目录（ui/baseline 的参考图另算）
+/*.png
+!/icon.png

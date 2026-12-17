@@ -1,89 +1,169 @@
-# CLAUDE.md
+# 项目文档
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to coding agents working in this repository.
 
 ## 项目概述
 
-WinPaste 是一个 Windows 剪贴板增强工具，基于 **Tauri v2**（Rust 后端 + React/TypeScript 前端）。它替代系统自带的 `Win+V` 剪贴板历史，在光标位置弹出一个轻量、不抢焦点的面板。
+WinPaste 是一个 Windows 剪贴板增强工具，用来替代系统自带的 `Win+V`：在光标位置弹出一个轻量、不抢焦点的面板。仓库不包含 WebView2 / React / Vite 前端，也**不依赖 Tauri**。
+
+运行时只有一个进程：
+
+- **Go 宿主 + 面板（`WinPaste.exe`，`ui/`）** — mygo 原生自绘，进程启动时加载同目录的 `winpaste-engine.dll`。负责托盘、单实例以及面板、设置、标签、便签、截图/录屏界面。
+- **Rust 引擎（`winpaste-engine.dll`，`crates/`）** — 以 `cdylib` 形式在宿主导入进程内运行，不创建额外进程。Cargo workspace 分为 `winpaste-core`（基础类型/状态/最小运行时）、`winpaste-infra`（SQLite 仓库与 Win32 基础设施）、`winpaste-app`（业务服务、应用装配、DLL 入口与开发用二进制 `winpaste-app.exe`）。负责热键、剪贴板监听与解析、去重/加密/预览、SQLite、粘贴注入 `SendInput`、Everything 搜索和回环 IPC 服务。
 
 ## 构建与运行
 
-```bash
-bun run tauri:dev      # 开发模式，热重载 (Vite 端口 1422)
-bun run tauri:build    # 生产构建 (NSIS 安装包)
-bun run build:portable # 便携版构建 (zip + exe)
-bun run test:e2e       # 运行 Playwright e2e 测试
+```powershell
+# 1. 编译 Rust 引擎到 ui/resources/winpaste-engine.dll（默认 release）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-engine.ps1
+
+# 2. 开发：面板热重载，自动发现 DLL 或附着到已运行引擎
+cd ui
+mygo dev
+
+# 3. 发布：引擎 + 宿主 + NSIS 安装包 + 便携 zip
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
+
+# 排障/签名前可生成不压缩版本
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1 -NoCompression
+
+# 仅构建宿主与安装包（引擎需已就绪）
+cd ui
+mygo build
 ```
 
-仅 Rust 检查：在 `src-tauri/` 目录下运行 `cargo check` / `cargo test`。`cargo check` 需要确保无错误警告信息。
-仅 TypeScript 检查：`bun run tsc --noEmit`。
+产物：
+
+- `ui/dist/windows-amd64/winpaste-setup-<version>-amd64.exe` — NSIS 安装包
+- `ui/dist/windows-amd64/` — `WinPaste.exe` + `winpaste-engine.dll`
+- `artifacts/release/WinPaste_<version>_x64-setup.exe`
+- `artifacts/release/WinPaste_<version>_x64-portable.zip`
+
+检查：
+
+- Rust：在仓库根目录 `cargo check --workspace` / `cargo test --workspace`。`cargo check` 必须 0 错误、0 警告。
+- Go：在 `ui/` 下 `go build ./...` / `go test ./...`。
+
+发布脚本在系统存在 `upx` 时只对引擎 DLL 做 UPX `-9` 压缩；宿主 EXE 保持普通 PE，避免 Defender 在安装解压阶段花数秒扫描 UPX 壳。
+
+### 功能裁剪
+
+Rust 引擎用 `clipboard` / `app-search` / `screen-capture` 三个 feature（默认全开），Go 面板只有截屏/录屏有一个编译开关：
+
+```powershell
+# UI 不带截图/录屏包（shot/rec 换成桩实现）
+cd ui
+go build -tags noscreencapture ./...
+$env:GOFLAGS='-tags=noscreencapture'; mygo dev
+
+# 发布时同时裁剪引擎和 UI
+powershell -File scripts/build-release.ps1 -EngineFeatures 'clipboard,app-search' -GoTags noscreencapture
+```
+
+剪贴板与截屏开关不只是编译期：引擎在 `ready` 后发送 `caps` 消息（`clipboard` / `screen_capture` / `app_search`），面板据此隐藏分类、设置页和托盘入口。`clipboard` 无法在 Go 侧整包裁掉，因为面板本身就是剪贴板界面，所以走运行时能力位。
+
+### 开发模式
+
+`mygo dev` 启动的进程既是宿主也是面板。`main.go` 在没有 `--addr` 时会：
+
+1. 读取 `%TEMP%\winpaste-ui.addr`，能连上就附着到已在运行的引擎（用于开发热重载）；
+2. 否则依次查找 `WINPASTE_ENGINE_DLL`、开发模式的 `target/{debug,release}/winpaste_engine.dll`、exe 同级（含 `resources/`）、当前目录，并把 DLL 加载进当前进程；
+3. DLL 在进程内启动 IPC 服务，把实际回环端口写进同一个地址文件，面板读取并连接。
+
+因此 `mygo dev` 默认就是真实数据，**不再回退到样例数据**。只有显式设置 `WINPASTE_UI_DEMO=1` 才画假数据；找不到引擎会直接报错退出。
+
+DLL 模式由 Go 宿主拥有进程生命周期，不再拉起或托管 sidecar；`winpaste_engine_stop` 只注销热键、卸载 Win32 钩子并刷新队列，不调用 `FreeLibrary`。开发模式下 `WINPASTE_DEV=1` 会阻止把开机自启写到临时 dev exe 上。
 
 ## 架构
 
-### Rust 后端 (`src-tauri/src/`)
+### 进程与生命周期
 
-后端采用分层架构：
+- Go 宿主持有托盘和单实例锁（`mygo.App.RequestSingleInstanceLock`，开发实例名为 `WinPaste Dev`）。第二次启动会把 `hosted_show` 发给已有实例。
+- 宿主用 `LoadLibrary` 加载 DLL，传入 `WINPASTE_UI_NO_SPAWN=1`、`WINPASTE_HOSTED=1`、`WINPASTE_HOST_EXE=<宿主 exe>`，再调用导出函数 `winpaste_engine_start()`；整个应用只保留一个 PID。
+- DLL 启动 IPC 服务后发布 `%TEMP%\winpaste-ui.addr`。宿主/开发面板用地址文件连接，断线自动重连；引擎换端口也无需重启面板。
+- 退出：宿主托盘“退出 WinPaste”发 `quit`，调用 `winpaste_engine_stop()`，再调用 `mygo.App.Quit()`；`OnWillQuit` 同样兜底停止引擎。
 
-- **`main.rs`** — 入口。构建 Tauri 应用，注册所有插件和 `#[tauri::command]` 到 `invoke_handler`，设置 `on_window_event`，退出时清理 Win32 钩子。
-- **`app/`** — 应用层
-  - `setup.rs` — 完整启动流程：数据目录、数据库初始化、设置加载、状态管理、Win32 钩子、托盘图标、主题应用。
-  - `window_manager.rs` — 窗口显示/隐藏/切换逻辑，含智能定位（光标/插入符跟随、多显示器比例保持重映射）。
-  - `hooks/mod.rs` — `WH_KEYBOARD_LL` 和 `WH_MOUSE_LL` 底层钩子回调 + 异步输入处理。负责导航键拦截、输入法重播、快速粘贴 (Ctrl+Shift+0-9)、快捷键录制。这是"零焦点打断"的核心。
-  - `commands/` — 所有暴露给前端的 Tauri 命令（clipboard_cmd, settings_cmd, system_cmd, hotkey_cmd, history_cmd 等）。
-  - `system.rs` — 机器 ID、托盘子类化、管理员检测。
-- **`services/`** — 业务逻辑层
-  - `clipboard/mod.rs` — 剪贴板监控器（轮询序列号，检测文本/图片/文件/富文本/GIF，去重，执行处理管线）。
-  - `clipboard/pipeline.rs` — 处理管线：隐私脱敏、预览生成、富文本快照、数据库持久化、文件系统存储。
-  - `clipboard_ops.rs` — 复制到剪贴板、粘贴操作。
-  - `paste_queue.rs` — 顺序/队列粘贴模式。
-  - `clipboard_listener.rs` — Windows 原生剪贴板监听器 (AddClipboardFormatListener)。
-  - `content_handler.rs` — 用默认应用打开内容。
-  - `encryption_queue.rs` / `sensitive_align.rs` — 隐私/加密后台任务。
-- **`infrastructure/`** — 基础设施层
-  - `repository/` — SQLite 仓库 (clipboard_repo, settings_repo, tag_repo) + 数据库迁移。
-  - `windows_api/` — Win32 API 封装：剪贴板格式、窗口跟踪、应用扫描、拖放。
-  - `windows_ext.rs` — WindowExt trait，封装 Win32 窗口操作（无焦点显示、释放按键、强制聚焦、通过 UIA 获取光标位置）。
-  - `encryption.rs` — 敏感条目的 AES 加密。
-- **`domain/models.rs`** — `ClipboardEntry` 数据结构。
-- **`database.rs`** — 数据库初始化、迁移、Pragma 配置、默认设置写入。
-- **`global_state.rs`** — 全局原子变量（钩子句柄、导航状态、置顶状态、边缘停靠位置、剪贴板监控暂停标志等）。
-- **`app_state.rs`** — Tauri 托管状态结构体（SettingsState, PasteQueue, SessionHistory, AppDataDir）。
+### IPC
 
-核心架构模式：
-- **SSOT（单一事实源）**：键盘/鼠标状态统一收敛到 Rust 原子变量（`NAVIGATION_ENABLED`、`IS_MAIN_WINDOW_FOCUSED` 等），避免竞态。
-- **非阻塞钩子**：Win32 钩子回调极其精简——仅通过 `mpsc` 通道将事件发送到异步 Tokio Worker，立即返回。
-- **`WS_EX_NOACTIVATE`**：主窗口使用此扩展样式实现显示时不抢焦点，模拟原生 `Win+V` 行为。
-- 所有 Tauri 命令返回 `Result<T, String>`。
+- 回环 TCP + 行分隔 JSON，协议两端 `crates/winpaste-app/src/services/ipc/proto.rs` 与 `ui/internal/proto/proto.go` 必须同步（字段名、`t` 值）。
+- 典型消息：`show` / `update` / `hide` / `pasted` / `paste` / `copy` / `pin` / `delete` / `get_settings` / `set` / `settings` / `sticky*` / `capture` / `record`。
+- 宿主→引擎控制消息：`hosted_toggle`、`hosted_show`、`hide`、`capture`、`record`、`settings`、`quit`。
+- 面板连接后发 `ready`（带 `pid`）；引擎用该 pid 调用 `AllowSetForegroundWindow`，并按 pid 找到面板窗口置前。
 
-### 前端 (`src/`)
+### 面板（`ui/`）
 
-- **入口**：`main.tsx` 根据 URL 查询参数 `window=compact-preview` 渲染 `<App />` 或 `<CompactPreviewWindow />`。
-- **状态管理**：三个 Zustand Store — `historyStore`（剪贴板条目、搜索、选中项、分页）、`settingsStore`（所有用户偏好）、`uiStore`（面板可见性、录制状态、折叠分组）。
-- **`App.tsx`** — 编排所有 hooks。这些 hooks 负责数据获取、剪贴板事件、键盘导航、搜索、设置同步和音效。每个 hook 位于 `shared/hooks/`。
-- **`features/`** — 按功能组织的 UI 组件：`clipboard/`（ClipboardItem, VirtualClipboardList, CompactPreviewWindow）、`settings/`（可折叠分组的设置面板）、`tag/`（标签管理器）、`app/`（AppHeader, AppMainContent）。
-- **样式**：Tailwind CSS + `src/styles/` 目录下的 CSS 文件按用途组织（base, components, themes）。主题在 `src/styles/themes/load` 中加载。
+- `cmd/winpaste-ui/main.go` — 最前方分流 CLI/安装器内部命令，再处理参数、宿主/面板模式、单实例、IPC 分发；CLI 不获取单实例锁，也不拉起引擎。
+- `internal/cli/` — 命令行 `capture`、按进程筛选主窗口与 PNG 输出、可选的高权限截图代理（`capture-broker`）、按需 UAC 兜底，以及安装器用于维护用户 `PATH` 的内部命令。
+- `cmd/winpaste-ui/host.go` — 查找并加载引擎 DLL、调用启动/停止导出、地址文件与托盘菜单。
+- `internal/panel/` — panel.go 列表与顶栏、card.go 卡片、settings.go 设置、tags.go 标签管理、sticky.go 便签、theme.go 配色、icons.go 图标。
+- `internal/ipc/` — 重连客户端；`NewFromFile` 每次连接前重读地址文件。
 
-### 数据流
+组件分层：
 
-1. Windows 剪贴板变化 → 原生监听器 (`clipboard_listener.rs`) → 剪贴板监控器 (`clipboard/mod.rs`)
-2. 监控器读取剪贴板格式，去重，创建 `ClipboardData` → 管线处理（隐私、预览、保存）→ 向前端发送 `clipboard-changed` 事件
-3. 前端通过 `useClipboardEvents` 监听并更新 Zustand historyStore
-4. 用户操作（复制、粘贴、删除、切换置顶）调用 Tauri `invoke()` 命令 → Rust 执行并回发事件
+- **通用或实现复杂的控件贡献给 `ui-common`**（`github.com/Yanguan619/ui-common/mygo/ui-common`，源码在 `E:\Projects\ui-common\mygo\ui-common`），再在面板里以 `fluent.*` 调用，例如对话框、开关、滑杆、下拉、标签、提示、分段控件。
+- `internal/panel/` 只保留 WinPaste 专用的排版、数据绑定和薄适配；不要在本地复制一份通用组件实现。组件行为/样式改动先改 `ui-common` 并补测试，再升级依赖验证。
 
-### 快捷键系统
+mygo 要点：
 
-- 主切换快捷键通过 `tauri-plugin-global-shortcut` 注册（默认：`Win+V` 或 `Alt+C`）。
-- 在快捷键录制模式下，所有 `Win+*` 组合键被临时注册以阻止系统处理，从而捕获用户按下的精确组合。
-- 键盘钩子在窗口可见时拦截方向键、Enter、Escape 和字母数字键，将其作为导航事件分发。
+- 可点击元素必须用 `Element.OnClick(fn)`（它才置 `flagClickable`），裸 `Row` 上读 `Clicked()` 永远为 false。
+- 半透明容器背景会渲染成亮白，所以半透明色都在 `theme.go` 里预先混合成不透明色。
+- 窗口材质透不出来：自绘面板的合成表面始终不透明白底，DWM 的 Acrylic/Mica 到不了画面。悬浮质感用 `WINPASTE_UI_MICA=1` 的模糊截屏模拟（`backdrop_windows.go`，默认关）。
 
-### 数据库
+### 引擎（`crates/`）
 
-SQLite 数据库位于 `{app_data_dir}/clipboard.db`，WAL 模式。表结构定义在 `infrastructure/repository/migrations.rs`。设置以键值对形式存储在 `settings` 表中。敏感值（密码、API 密钥）使用前缀 `ENC::` 进行 AES 加密。
+- **`winpaste-core`** — `error`、`domain`、`logger`、`app_state`、`global_state`、`runtime`（状态表、tokio runtime、主线程消息循环、`rfd` 选目录、`RegisterHotKey` 全局快捷键；快捷键回调由应用层通过 `shortcut::set_handler` 注册，避免反向依赖）。
+- **`winpaste-infra`** — `database`、`migration`、`infrastructure`（SQLite 仓库与迁移、Win32 封装：窗口跟踪、UIA 光标、Everything、Shell 缩略图、剪贴板、AES 加密）。
+- **`winpaste-app`** — `lib.rs`、`main.rs`、`app/`（setup、hooks、commands、window_manager）、`services/`（剪贴板、录屏、OCR、IPC、贴图/长截图相关服务）；同时产出 `cdylib` `winpaste_engine.dll` 与开发用二进制 `winpaste-app.exe`。默认 feature 为 `clipboard` / `app-search`（别名 `search-app`）/ `screen-capture`，三者可单独关闭后编译；全开直接用 `--all-features`，`app-search` / `portable` 会转发到 `winpaste-infra`。
+
+- **`lib.rs`** — DLL 导出 `winpaste_engine_start()` / `winpaste_engine_stop()`；启动时初始化 runtime、setup、数据库、服务、钩子与 IPC，非阻塞返回，不接管 Go/mygo 的消息循环。`main.rs` 只调用 `run_cli()` 保留独立开发/诊断入口。
+- **`runtime/`**（`winpaste-core`）— 替代 Tauri 的最小运行时：状态表、tokio runtime、主线程消息循环、`rfd` 选目录、`RegisterHotKey` 全局快捷键（`shortcut.rs`）。`AppHandle::emit` 是兼容用的 no-op；Go 面板走 IPC。
+- **`app/setup.rs`** — 数据目录、数据库、设置、状态、剪贴板服务、IPC、Win32 钩子。托盘已移到 Go 宿主。
+- **`app/hooks/mod.rs`** — `WH_KEYBOARD_LL` / `WH_MOUSE_LL` 回调 + 异步输入 worker：Win+V 拦截、`Ctrl+Shift+0-9` 快速粘贴、鼠标中键、粘贴音效、钩子看门狗。
+- **`app/window_manager.rs`** — 引擎侧 `ipc::toggle` / `ipc::show`、焦点归还、释放 Win 键。
+- **`app/commands/`** — 供 IPC 和后台服务直接调用的命令模块；不再有 `#[tauri::command]` / `invoke`。
+- **`services/ipc/`** — TCP 链路、消息分发、快照推送、hosted 控制消息。
+- **`services/clipboard/`** — 剪贴板监控、去重、隐私脱敏、预览、富文本快照、持久化。
+- **`services/recorder/`** — 录屏。`capture_dxgi.rs` 走 DXGI Desktop Duplication（帧率按显示器刷新率取：≥90Hz 面板 90fps，否则 60fps；光标 CPU 合成；整屏纹理留一份在 GPU 上，每帧按当前运镜窗口重裁，静态页面移动鼠标也能运镜）；`capture.rs` 是 GDI `BitBlt` 兜底（跨屏选区、无 D3D、RDP 时自动切换并降到 30fps，录制中途失效也会就地降级）；`camera.rs` 是 1.5x 跟随运镜，选区超过 1080p 时自动加大倍率，保证编码分辨率与采集分辨率 1:1；`encode.rs` 用 Windows 自带 Media Foundation 编码 H.264（不依赖 ffmpeg，码率按 `√fps` 增长，1080p60≈9.3Mbps / 90≈11.4Mbps）；停止录制默认直接落盘 MP4（已编码，仅移动文件），GIF/WebP 只在导出面板显式选择时才按时间戳抽 10fps 转码，且只对采样帧做转换。`gif.rs` 用一次采样建全局调色板（RGB555 直方图 + median cut），再从 NV12 盒式缩放到导出尺寸直接写调色板索引（不经 RGBA 中间图）；容器自己写、LZW 用 `weezl` 按帧并行（一波 8 帧，最多 8 线程），1080p 短片在 release 下约 0.4s，峰值内存只随波次增长而不随片长增长。成片保存到 `%USERPROFILE%\Pictures\WinPaste\录屏 <日期> <时间>.<扩展名>`，同时复制文件到剪贴板并弹 Windows 系统通知（点击通知或控制条“打开文件夹”定位文件）。调参：`WINPASTE_REC_FPS=30|60|90|120`（覆盖默认值，范围 10..120）、`WINPASTE_REC_DXGI=0`、`WINPASTE_REC_AUTOZOOM=0`。Go 侧 `ui/internal/rec/` 只负责选区与录屏控制条，通过 `record_*` 消息驱动引擎。无鼠标/键盘注入的端到端自检：`WINPASTE_REC_SELFTEST="x,y,w,h,秒[,cancel|pause]"`（需同时设 `WINPASTE_UI_EXE`）。
+- **`infrastructure/`**（`winpaste-infra`）— SQLite 仓库与迁移、Win32 封装（窗口跟踪、UIA 光标、Everything、Shell 缩略图）、AES 加密。
+- **`app_state.rs` / `global_state.rs`**（`winpaste-core`）— 托管状态与全局原子变量（`MODIFIER_STATE`、`LAST_ACTIVE_HWND` 等 SSOT）。
+
+核心模式：
+
+- **SSOT**：修饰键状态、前台窗口统一收敛到 Rust 原子变量，避免竞态。
+- **非阻塞钩子**：回调只把事件丢进 `mpsc`，繁重工作交给 tokio worker。
+- **零窗口引擎**：Rust 不创建任何窗口，面板显示与键盘完全由 Go 进程负责。
+
+### 快捷键
+
+- 主切换键由 `runtime::shortcut` 的 `RegisterHotKey` 注册（默认 Win+V 或 Alt+C）。
+- 注册失败时由 `WH_KEYBOARD_LL` 钩子兜底拦截 Win+V，避免弹出系统面板。
+- 钩子同时处理 `Ctrl+Shift+0-9` 和鼠标中键。
+- 面板内部导航与搜索由 Go 进程处理。
+
+### 数据与自启
+
+- 数据库：`{app_data_dir}\clipboard.db`，WAL 模式；迁移在 `infrastructure/repository/migrations.rs`。
+- 默认数据目录：`%APPDATA%\com.winpaste.app`。
+- `datapath.txt` 可重定向；exe 同级存在 `data\` 目录时自动进入便携模式。
+- 开机自启写 HKCU Run / 计划任务，目标始终是 `WINPASTE_HOST_EXE`（Go 宿主），不是引擎。
+- 敏感设置以 `ENC::` 前缀 AES 加密（便携数据目录同样使用加密；旧 `portable` cargo feature 仅保留给历史构建，不再启用）。
 
 ## 重要约束
 
-- **仅限 Windows**：大量使用 `windows-rs` crate 和 Win32 API（`WH_KEYBOARD_LL`、`WS_EX_NOACTIVATE`、UIAutomation 等）。非 Windows 平台仅有编译桩代码。
-- 应用数据目录可通过 `datapath.txt` 或 exe 同级 `data/` 目录重定向（便携模式）。
-- `portable` Cargo feature 启用便携模式。`bun run build:portable` 使用 `--features portable`。
-- Release 构建使用 `lto = true`、`codegen-units = 1`、`opt-level = "s"`、`strip = true`、`panic = "abort"` 以最小化二进制体积。
-- 未配置 pre-commit hooks — 提交信息遵循格式：`type: description`（feat, fix, adjust 等）。
+- **仅限 Windows**：大量使用 `windows-rs` 和 Win32 API（`WH_KEYBOARD_LL`、UIAutomation 等）。
+- **Go 工具链**：`ui/go.mod` 依赖 mygo；`mygo build` 会自动加 `-H windowsgui`。手工 `go build` 面板时不要省 `-H windowsgui`，否则会弹控制台。
+- **单 exe CLI**：CLI 与 UI 共用 `WinPaste.exe`；安装目录只额外放置 `bin\winpaste.cmd` 作为同步等待并传递退出码的薄启动器。安装器通过 `ui/build/installer.nsh` 把 `bin` 加入当前用户 `PATH`，卸载时清理。
+- **截图代理**：已提权的宿主会启动隐藏的 capture-only 命名管道；也可用 `winpaste capture-broker install` 安装独立的 `HIGHEST` 登录任务。管道 ACL 仅当前用户/SYSTEM，双方校验同用户、同会话和同一 exe。代理只回传 PNG 字节，绝不接收输出路径；安装任务前还要用普通权限令牌确认程序目录不可被用户改写，避免持久化提权。
+- **引擎命名**：构建脚本把 `target/<profile>/winpaste_engine.dll` 复制为 `ui/resources/winpaste-engine.dll`。宿主默认加载这个名字，也接受 `WINPASTE_ENGINE_DLL` 覆盖路径。
+- **Rust 检查必须 0 警告**；不要重新引入 Tauri、WebView2 或前端构建链。
+- Release 配置：`lto = true`、`codegen-units = 1`、`opt-level = "s"`、`strip = true`、`panic = "abort"`。
+- 未配置 pre-commit hooks — 提交信息格式：`type: description`（feat, fix, adjust 等）。
+
+## 调试
+
+- 引擎日志：`<data_dir>\winpaste.log`；`mygo dev` 下宿主/面板日志直接显示在终端。
+- 地址文件：`%TEMP%\winpaste-ui.addr`，内容为 `127.0.0.1:<port>`。
+- 离屏出图：`WINPASTE_UI_DEMO=1 go run ./cmd/winpaste-ui panel.png`。
+- 真实数据出图：设 `WINPASTE_UI_DUMP=<path>` 后按 Win+V。
+- 引擎自检：`WINPASTE_UI_SELFTEST=1`（或 `settings`）启动后自动弹出面板/设置。
+- `ui/baseline/` 是旧 WebView 前端的截图参考，不参与构建和测试。

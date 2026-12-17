@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="UTF-8" />
+    <title>WinPaste settings baseline</title>
+    <script src="/stub.js"></script>
+    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      setTimeout(() => {
+        const b = document.querySelector('button[title="设置"]');
+        b && b.click();
+        if (new URLSearchParams(location.search).has("open0")) {
+          setTimeout(() => document.querySelector(".group-header")?.click(), 400);
+        }
+      }, 1500);
+    </script>
+  </head>
+  <body><div id="root"></div></body>
+</html>

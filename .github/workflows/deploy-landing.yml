@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'landing/**'
-      - 'src-tauri/tauri.conf.json'
+      - 'ui/mygo.json'
       - '.github/workflows/deploy-landing.yml'
   workflow_dispatch:
 
@@ -33,7 +33,7 @@ jobs:
       - name: Read WinPaste version
         id: version
         run: |
-          VERSION=$(jq -r '.version' src-tauri/tauri.conf.json)
+          VERSION=$(jq -r '.version' ui/mygo.json)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "WinPaste version: $VERSION"
 

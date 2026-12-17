@@ -1,0 +1,17 @@
+[package]
+name = "winpaste-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+chrono.workspace = true
+rusqlite.workspace = true
+arboard.workspace = true
+image.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows.workspace = true
+rfd.workspace = true

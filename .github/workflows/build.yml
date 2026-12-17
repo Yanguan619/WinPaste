@@ -1,4 +1,4 @@
-name: Build Portable
+name: Build
 
 on:
   push:
@@ -28,16 +28,22 @@ jobs:
       - name: Install sccache
         uses: mozilla-actions/sccache-action@v0.0.6
 
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ui/go.mod
+          cache-dependency-path: ui/go.sum
+
+      - name: Install mygo
+        run: |
+          go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13
+          "$(go env GOPATH)\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: .
           cache-on-failure: true
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       - name: Install UPX
         uses: crazy-max/ghaction-upx@v3
@@ -45,32 +51,29 @@ jobs:
           install-only: true
           version: latest
 
-      - name: Install dependencies
-        run: bun install
+      - name: Build installer and portable package
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 
-      - name: Build portable version
-        run: bun run build:portable
-
-      - name: Upload portable artifacts
+      - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: portable
-          path: artifacts/portable/
+          name: winpaste-windows-x64
+          path: artifacts/release/
 
   release:
     needs: build-windows
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
-      - name: Download portable artifacts
+      - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
-          name: portable
-          path: artifacts/portable/
+          name: winpaste-windows-x64
+          path: artifacts/release/
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/portable/winpaste-app.exe
-            artifacts/portable/winpaste-portable.zip
+            artifacts/release/*.exe
+            artifacts/release/*.zip
