@@ -2,6 +2,16 @@
 
 This file provides guidance to coding agents working in this repository.
 
+## 工程规范（改动前必读）
+
+- 行为与评审规则：`docs/code-standards.md`
+- 历史教训与复盘规则：`LESSONS.md`
+- 子系统契约：`docs/subsystems/README.md`（改 IPC / 引擎宿主等子系统前先读对应文档）
+- 行为修复先写一个在旧代码上会失败的测试；提交/PR 里记录实际运行的命令、结果与被验证的 commit SHA，没跑的检查明确写「未运行」。
+- 共享契约（`proto.rs` ↔ `proto.go`）字段名与 `t` 值必须同一次改动两边同步，`ui/internal/proto` 的同步守卫测试会拦截漂移。
+- 本地门禁：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local-ci.ps1 -Mode fast|full`（`fast` 供 pre-commit，`full` 供 push/合入/发布；记录在 `artifacts/verify/`）。git hooks 用 `git config core.hooksPath .githooks` 启用。
+- 接口、状态迁移、兼容性或失败行为发生变化时，在同一改动里更新对应文档。
+
 ## 项目概述
 
 WinPaste 是一个 Windows 剪贴板增强工具，用来替代系统自带的 `Win+V`：在光标位置弹出一个轻量、不抢焦点的面板。仓库不包含 WebView2 / React / Vite 前端，也**不依赖 Tauri**。
@@ -166,4 +176,6 @@ mygo 要点：
 - 离屏出图：`WINPASTE_UI_DEMO=1 go run ./cmd/winpaste-ui panel.png`。
 - 真实数据出图：设 `WINPASTE_UI_DUMP=<path>` 后按 Win+V。
 - 引擎自检：`WINPASTE_UI_SELFTEST=1`（或 `settings`）启动后自动弹出面板/设置。
+- 端到端回归：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1`（隔离 TEMP/APPDATA/USERPROFILE，自动覆盖引擎 IPC、面板/设置出图、截图 CLI、录屏保存与取消；CI 在上传产物前执行，禁止用人工点击代替）。
+- 完整本地回归：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local-ci.ps1 -Mode full`（静态检查 + 单测 + 特性矩阵 + 发布构建 + e2e，记录写入 `artifacts/verify/`）。
 - `ui/baseline/` 是旧 WebView 前端的截图参考，不参与构建和测试。

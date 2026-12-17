@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+root="$(git rev-parse --show-toplevel)"
+exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root/scripts/local-ci.ps1" -Mode full

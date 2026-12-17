@@ -212,6 +212,7 @@ pub mod t {
     pub const HIDE: &str = "hide";
     pub const PASTED: &str = "pasted";
     pub const PONG: &str = "pong";
+    pub const STORAGE: &str = "storage";
     pub const CAPTURE: &str = "capture";
     pub const RECORD: &str = "record";
     pub const RECORD_STARTED: &str = "record_started";

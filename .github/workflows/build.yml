@@ -13,9 +13,54 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build-windows:
+  checks:
     runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ui/go.mod
+          cache-dependency-path: ui/go.sum
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+          cache-on-failure: true
+
+      - name: Rust check (0 warnings)
+        env:
+          RUSTFLAGS: -D warnings
+        run: cargo check --workspace --all-targets
+
+      - name: Rust tests
+        run: cargo test --workspace
+
+      - name: Go vet and tests (includes proto sync guard)
+        working-directory: ui
+        shell: pwsh
+        run: |
+          go vet ./...
+          go test ./...
+
+  build-windows:
+    needs: checks
+    runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -54,6 +99,9 @@ jobs:
       - name: Build installer and portable package
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
 
+      - name: End-to-end regression (engine IPC, panel, settings, capture, recording)
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -61,10 +109,21 @@ jobs:
           path: artifacts/release/
 
   release:
-    needs: build-windows
+    needs: [checks, build-windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
+      - name: Checkout (full history for tag ancestry check)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag commit is on main
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:

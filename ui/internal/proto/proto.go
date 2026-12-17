@@ -147,7 +147,6 @@ const (
 	TPasted  = "pasted" // paste finished; UI hides
 	TPong    = "pong"
 	TStorage = "storage" // storage warning: total, x (limit), y (deletable)
-	TThumb   = "thumb"   // q = data URL of the thumbnail for ID
 	TApps    = "apps"    // installed apps (and related apps for Q type)
 	TSound   = "sound"   // q = copy | paste
 	TCapture = "capture" // take a screenshot of the monitor under the cursor

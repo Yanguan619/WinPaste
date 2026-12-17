@@ -187,7 +187,7 @@ pub fn show(app: &AppHandle) {
     // 存储用量：面板顶部那条警告与原版一致（超过 90% 才显示）。
     if let Some((count, limit, deletable)) = storage_usage(app) {
         link::send(Msg {
-            t: "storage".to_string(),
+            t: mt::STORAGE.to_string(),
             total: count,
             x: limit,
             y: deletable,
