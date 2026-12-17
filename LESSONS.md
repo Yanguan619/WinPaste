@@ -59,6 +59,20 @@
 - **出现**：1 次（2026-12-17）
 - **执行**：`scripts/local-ci.ps1`（fast：4 步约 38s；full：8 步约 68s，记录写入 `artifacts/verify/`）；`.githooks/pre-commit`（fast）与 `.githooks/pre-push`（full），`git config core.hooksPath .githooks` 已配置。
 
+### 本地门禁落地后仍往云端 workflow 加步骤
+- **规则**：仓库采用本地门禁时，云端 workflow 保持原样，检查只加在本地门禁脚本与 git hook 中；不为验证触发云端运行。
+- **原因**：同一套检查在两处维护会漂移，且与「本地 full 记录即合并 / 发布证据」的规则冲突。
+- **证据**：`f191a4b` 前后在 `.github/workflows/build.yml` 新增了 `checks` job、e2e 步骤与 release tag 校验；技能更新明确「只用本地 CI 时不要往云端 workflow 加步骤」后已还原，检查统一收敛到 `scripts/local-ci.ps1`。
+- **出现**：1 次（2026-12-17）
+- **执行**：`.github/workflows/build.yml` 已还原为原始构建流程；`docs/code-standards.md` 验收 / 发布条款以本地 full 门禁记录为证据。
+
+### 实现者自测被当成评审，缺少角色分离与新 issue 流程
+- **规则**：新 issue 按「分诊定契约 → 认领实现 → 独立验证评审 → 合入发布」四步走；实现者不能是唯一评审者，独立评审须在合并结果上复跑并故意改坏受保护代码，做不到须标 `self-verified` 且安全 / 数据丢失 / 跨平台 / 发布改动不得以 self-verified 合入。
+- **原因**：实现者自测只能证明检查跑过；单人自测没有反例验证，容易把实现细节当行为断言，也漏掉范围与同级分支问题。
+- **证据**：2026-12-17 技能新增「新 issue 进入流程」与 `verification-record.md` 的独立评审字段；此前仓库规范与 PR 模板只有「评审人」一项，未写实现者 / 独立评审者 / self-verified 约束。
+- **出现**：1 次（2026-12-17）
+- **执行**：`docs/code-standards.md`「新 issue 进入流程」「评审」；`.github/PULL_REQUEST_TEMPLATE.md` 评审与合入字段；`AGENTS.md` 路由行。
+
 ## 已晋升（进入代码规范）
 
 | 教训 | 晋升日期 | 规范条款 | 自动检查 / 评审项 |

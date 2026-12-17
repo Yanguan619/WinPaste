@@ -30,6 +30,13 @@
 | 高频路径改动要按调用频率与最大输入评估。 | 每次打开面板 / 轮询都会执行的新增读取、扫描、分配必须说明代价或加缓存；不能只看单次耗时。 | 历史列表性能连续修三次：`3abdb6d`（挂载时 8 次全表拉取 → 2 次）、`b1db874`（`fetchHistory` 引用不稳定触发重跑）、`f412bcb`（耗时统计放错函数）。 |
 | `main` 上的失败是现在就要修的 bug。 | 不以「main 也红」「单跑能过」为基线；修根因或先开有归属的 issue。 | 通用要求，无豁免记录。 |
 
+## 新 issue 进入流程
+
+1. **分诊与定契约**：读 issue 全文（到最后一条评论），复现并确认是 bug / 需求 / 重复 / 待决；写清触发条件、之前 / 之后行为、验收标准与非目标。先搜重复 issue 与已有 PR；信息不足时列出已确认事实与待确认问题，不靠猜。
+2. **认领与实现**：明确一位实现者负责失败测试、根因修复、自测、验证记录与文档；测试者 / 评审者不得与实现者同一人（见「评审」的独立性与单人兜底）。
+3. **验证链**：实现者自测 + 本地门禁是前置；有独立测试者时由测试者验收，否则由独立评审者在被评审的 exact SHA 上复跑目标测试与全量相关套件，并故意改坏受保护代码做反向验证。自动化门禁只提供确定性检查，不算评审签字。
+4. **合入与发布**：合入 / 发布者核对 reviewed SHA 与该 SHA 的门禁记录；评审后又 push 的 commit 必须重新评审；合入用绑定被评审 commit 的方式（`--match-head-commit <sha>`）。
+
 ## 验收标准
 
 一个改动只有在下列各项都有明确记录时才合入 / 发布；写清跑了什么、打印了什么、对应哪个 commit：
@@ -40,27 +47,29 @@
    - `fast`（pre-commit）：`cargo check --workspace --all-targets`（`RUSTFLAGS=-D warnings`，0 警告）、`cargo test --workspace --all-features`、`cd ui && go vet ./... && go test -count=1 ./...`（含 `internal/proto` 协议同步守卫）。
    - `full`（pre-push / 合入 / 发布）：`fast` 全部 + Rust 7 种特性裁剪组合 + Go `noscreencapture` 构建与测试 + `scripts/build-release.ps1` + `scripts/e2e.ps1`。
    - 每步打印耗时与结果，整轮记录写入 `artifacts/verify/local-ci-<mode>-<时间戳>.md`（含 commit SHA、dirty、逐步 exit code 与耗时）；本地 full 通过记录即合并/发布证据，不要求先推云端触发。
-4. **端到端**：`scripts/e2e.ps1`（由 full 门禁执行）自动覆盖引擎 IPC/剪贴板/搜索/设置、面板与设置出图、截图 CLI、录屏保存/取消与剪贴板文件。该套件使用隔离的 `TEMP`/`APPDATA`/`LOCALAPPDATA`/`USERPROFILE` 并恢复剪贴板，不依赖人工点击；云端 workflow 在构建后、上传产物前执行同一脚本。
+4. **端到端**：`scripts/e2e.ps1`（由 full 门禁执行）自动覆盖引擎 IPC/剪贴板/搜索/设置、面板与设置出图、截图 CLI、录屏保存/取消与剪贴板文件。该套件使用隔离的 `TEMP`/`APPDATA`/`LOCALAPPDATA`/`USERPROFILE` 并恢复剪贴板，不依赖人工点击。仓库只用本地门禁：以 `scripts/local-ci.ps1` 通过记录为证据，不为验证触发云端 workflow。
 5. **并发 / 平台**：并发路径跑 race 或等价检查；Windows 专属行为只能在真实 Windows 上验证，不做跨平台推断；无法自动化的场景必须明确写进 PR 的「未运行」表并说明原因。
 6. **文档同步**：改 IPC 字段 / 消息先更新 `docs/subsystems/ipc-protocol.md`；失效的文档引用在同一改动修复。
 7. **未运行的检查**必须标为「未运行」并写原因，不能省略。
 
 ## 评审
 
+- 实现者不能是唯一评审者：评审由另一位 agent / 新会话 / 维护者执行；作者自测与门禁绿灯只是前置条件，不等于评审通过。
 - 拉取 head 合到当前主干，在合并结果上跑验收；只看 diff 不算评审。
-- 故意改坏被保护的代码，确认新测试能抓住（护栏测试必须能红）。
+- 故意改坏被保护的代码（至少 2–4 种方式），确认新测试都能抓住（护栏测试必须能红）。
 - 对照源码与事实来源，不轻信描述；检查所有入口、兄弟分支与裁剪组合。
 - 文档描述与源码一致，引用的测试确实覆盖所声称行为。
 - 评审发现的问题不得带病合入：修好，或在同一合并里给出有归属的 issue。
+- 单人兜底：至少换一个新会话 / 新上下文复跑并评审；确实无法独立时明确标 `self-verified`（不得写成「独立评审」），且安全、数据丢失、跨平台、发布类改动必须独立评审后才能合入。
 - 合并必须绑定被评审的 commit（如 `gh pr merge --match-head-commit <sha>`）；评审后又 push 需要重新评审。
 
 ## 发布
 
 发布只有在以下条件全部成立时才算数：
 
-- 被 tag 的 commit 有完成且通过的 CI（被取消的运行不算）；
+- 被 tag 的 commit 有一次完成且通过的本地 full 门禁记录（`artifacts/verify/local-ci-full-*.md`，或云端 CI 绿灯；被取消的运行不算），或在其之后包含它的绿灯运行；
 - tag 位于 `main` 且是远端主干的祖先，版本未被占用；
-- `artifacts/release/` 安装包与便携 zip 齐全，由 `.github/workflows/build.yml` 的 `release` job 校验 tag 祖先关系后生成；
+- `artifacts/release/` 安装包与便携 zip 齐全且为最新；
 - 发布被标记为 Latest 且版本最高。
 
 ## 预算

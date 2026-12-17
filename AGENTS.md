@@ -4,12 +4,13 @@ This file provides guidance to coding agents working in this repository.
 
 ## 工程规范（改动前必读）
 
-- 行为与评审规则：`docs/code-standards.md`
+- 行为与评审规则：`docs/code-standards.md`（含「新 issue 进入流程」与角色独立性）
 - 历史教训与复盘规则：`LESSONS.md`
-- 子系统契约：`docs/subsystems/README.md`（改 IPC / 引擎宿主等子系统前先读对应文档）
+- 子系统契约：`docs/subsystems/README.md`（改 IPC / 截图代理等子系统前先读对应文档）
 - 行为修复先写一个在旧代码上会失败的测试；提交/PR 里记录实际运行的命令、结果与被验证的 commit SHA，没跑的检查明确写「未运行」。
 - 共享契约（`proto.rs` ↔ `proto.go`）字段名与 `t` 值必须同一次改动两边同步，`ui/internal/proto` 的同步守卫测试会拦截漂移。
-- 本地门禁：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local-ci.ps1 -Mode fast|full`（`fast` 供 pre-commit，`full` 供 push/合入/发布；记录在 `artifacts/verify/`）。git hooks 用 `git config core.hooksPath .githooks` 启用。
+- 本地门禁：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local-ci.ps1 -Mode fast|full`（`fast` 供 pre-commit，`full` 供 push/合入/发布；记录在 `artifacts/verify/`）；仓库只用本地门禁，不为验证触发云端 workflow；hooks 用 `git config core.hooksPath .githooks` 启用。
+- 实现者自测不等于评审：合入前由独立评审者（另一位 agent / 新会话 / 维护者）在合并结果上复跑并绑定被评审 commit；做不到时明确标 `self-verified`（安全、数据丢失、跨平台、发布改动必须独立评审）。
 - 接口、状态迁移、兼容性或失败行为发生变化时，在同一改动里更新对应文档。
 
 ## 项目概述
